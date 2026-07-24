@@ -1,0 +1,110 @@
+# Reusable CI: .NET build + test + SonarCloud Quality Gate.
+# Dipanggil repo service via `uses:`. sonar.qualitygate.wait=true => gagal bila gate merah.
+#
+# Contoh pemakaian di repo service (.github/workflows/ci.yml):
+#   jobs:
+#     ci:
+#       uses: itpertalife/.github/.github/workflows/reusable-dotnet-sonar.yml@main
+#       with:
+#         build_target: PLI.Auth.Service.sln
+#         sonar_project_key: itpertalife_pli-auth-service
+#       secrets:
+#         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+name: reusable-dotnet-sonar
+
+on:
+  workflow_call:
+    inputs:
+      build_target:
+        description: 'Path ke .sln atau .csproj'
+        required: true
+        type: string
+      sonar_project_key:
+        description: 'SonarCloud project key (mis. itpertalife_pli-auth-service)'
+        required: true
+        type: string
+      sonar_org:
+        description: 'SonarCloud organization'
+        required: false
+        default: itpertalife
+        type: string
+      dotnet_version:
+        required: false
+        default: '8.0.x'
+        type: string
+      sonar_host_url:
+        required: false
+        default: 'https://sonarcloud.io'
+        type: string
+    secrets:
+      SONAR_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sonar:
+    name: Build, Test & SonarCloud
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Setup .NET ${{ inputs.dotnet_version }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet_version }}
+      - name: Setup JDK 17 (SonarScanner)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Cache SonarCloud packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+      - name: Install SonarScanner
+        run: dotnet tool install --global dotnet-sonarscanner
+      - name: SonarScanner begin
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "${SONAR_TOKEN}" ]; then
+            echo "::error title=Sonar::Secret SONAR_TOKEN belum di-set (Org/Repo settings)."
+            exit 1
+          fi
+          dotnet sonarscanner begin \
+            /k:"${{ inputs.sonar_project_key }}" \
+            /o:"${{ inputs.sonar_org }}" \
+            /d:sonar.token="${SONAR_TOKEN}" \
+            /d:sonar.host.url="${{ inputs.sonar_host_url }}" \
+            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
+            /d:sonar.qualitygate.wait=true
+      - name: Restore
+        run: dotnet restore "${{ inputs.build_target }}"
+      - name: Build
+        run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
+      - name: Test + Coverage (jika ada test project)
+        run: |
+          if find . -path ./bin -prune -o -iname '*test*.csproj' -print | grep -q .; then
+            dotnet test "${{ inputs.build_target }}" --no-build --configuration Release \
+              --collect:"XPlat Code Coverage" \
+              -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+          else
+            echo "::notice title=Test::Belum ada test project — langkah test dilewati."
+          fi
+      - name: SonarScanner end (Quality Gate)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
