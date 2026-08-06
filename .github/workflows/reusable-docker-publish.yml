@@ -1,0 +1,92 @@
+# Reusable CD: build Docker image + push ke GitHub Container Registry (ghcr.io).
+# Dipanggil repo app pada push ke UAT. Tim Operation pull image utk deploy ke server UAT.
+#
+# Contoh (.github/workflows/cd.yml):
+#   jobs:
+#     cd:
+#       uses: itpertalife/.github/.github/workflows/reusable-docker-publish.yml@main
+#       with:
+#         image_name: pli-auth-service
+#         extra_checkout_repo: itpertalife/pli-core-shared   # opsional (dependent)
+#         extra_checkout_path: pli-core-shared
+#       secrets:
+#         EXTRA_REPO_TOKEN: ${{ secrets.CORE_SHARED_PAT }}   # wajib bila extra_checkout_repo diisi
+
+name: reusable-docker-publish
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: 'Nama image di ghcr.io/itpertalife/<image_name>'
+        required: true
+        type: string
+      dockerfile:
+        description: 'Path Dockerfile (relatif root repo).'
+        required: false
+        default: Dockerfile
+        type: string
+      build_context:
+        description: 'Docker build context.'
+        required: false
+        default: '.'
+        type: string
+      extra_checkout_repo:
+        description: 'owner/repo dependency (mis. itpertalife/pli-core-shared). Kosong = tak ada.'
+        required: false
+        default: ''
+        type: string
+      extra_checkout_path:
+        description: 'Folder tujuan dependency di dalam context (mis. pli-core-shared).'
+        required: false
+        default: ''
+        type: string
+      extra_checkout_ref:
+        required: false
+        default: main
+        type: string
+    secrets:
+      EXTRA_REPO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-push:
+    name: Build & Push image (ghcr.io)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+      - name: Checkout dependency (ke dalam context)
+        if: inputs.extra_checkout_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.extra_checkout_repo }}
+          ref: ${{ inputs.extra_checkout_ref }}
+          token: ${{ secrets.EXTRA_REPO_TOKEN }}
+          path: ${{ inputs.extra_checkout_path }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute tags
+        id: meta
+        run: |
+          sha_short=$(git rev-parse --short HEAD)
+          echo "tags=ghcr.io/itpertalife/${{ inputs.image_name }}:uat-${sha_short},ghcr.io/itpertalife/${{ inputs.image_name }}:uat-latest" >> "$GITHUB_OUTPUT"
+      - name: Build & Push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.build_context }}
+          file: ${{ inputs.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
