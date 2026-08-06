@@ -1,15 +1,18 @@
 # Reusable CI: .NET build + test + SonarCloud Quality Gate.
-# Dipanggil repo service via `uses:`. sonar.qualitygate.wait=true => gagal bila gate merah.
+# Dipanggil repo service via `uses:`. sonar.qualitygate.wait dikontrol input `sonar_wait`.
 #
-# Contoh pemakaian di repo service (.github/workflows/ci.yml):
+# Contoh pemakaian (.github/workflows/ci.yml):
 #   jobs:
 #     ci:
 #       uses: itpertalife/.github/.github/workflows/reusable-dotnet-sonar.yml@main
 #       with:
 #         build_target: PLI.Auth.Service.sln
 #         sonar_project_key: itpertalife_pli-auth-service
+#         extra_checkout_repo: itpertalife/pli-core-shared   # opsional: dependency sibling
+#         sonar_wait: false                                  # opsional: non-blocking gate
 #       secrets:
 #         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+#         EXTRA_REPO_TOKEN: ${{ secrets.CORE_SHARED_PAT }}   # wajib jika extra_checkout_repo diisi
 
 name: reusable-dotnet-sonar
 
@@ -17,7 +20,7 @@ on:
   workflow_call:
     inputs:
       build_target:
-        description: 'Path ke .sln atau .csproj'
+        description: 'Path ke .sln atau .csproj (relatif ke root repo app)'
         required: true
         type: string
       sonar_project_key:
@@ -37,9 +40,32 @@ on:
         required: false
         default: 'https://sonarcloud.io'
         type: string
+      extra_checkout_repo:
+        description: 'owner/repo dependency yang di-checkout sebagai sibling (mis. itpertalife/pli-core-shared). Kosong = tidak ada.'
+        required: false
+        default: ''
+        type: string
+      extra_checkout_path:
+        description: 'Nama folder sibling untuk dependency (harus cocok dengan ProjectReference, mis. pli-core-shared).'
+        required: false
+        default: ''
+        type: string
+      extra_checkout_ref:
+        description: 'Branch/ref dependency (default main).'
+        required: false
+        default: main
+        type: string
+      sonar_wait:
+        description: 'true = gate memblokir (fail bila QG merah). false = non-blocking (analisis tetap terkirim).'
+        required: false
+        default: true
+        type: boolean
     secrets:
       SONAR_TOKEN:
         required: true
+      EXTRA_REPO_TOKEN:
+        description: 'PAT (contents:read) untuk clone extra_checkout_repo private. Wajib jika extra_checkout_repo diisi.'
+        required: false
 
 permissions:
   contents: read
@@ -49,10 +75,25 @@ jobs:
     name: Build, Test & SonarCloud
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      # App di-checkout ke subdir "app"; dependency (jika ada) jadi sibling di workspace root
+      # sehingga ProjectReference "..\..\..\pli-core-shared\..." resolve dengan benar.
+      - name: Checkout app
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          path: app
+      - name: Checkout dependency (sibling)
+        if: inputs.extra_checkout_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.extra_checkout_repo }}
+          ref: ${{ inputs.extra_checkout_ref }}
+          token: ${{ secrets.EXTRA_REPO_TOKEN }}
+          path: ${{ inputs.extra_checkout_path }}
+      - name: Show workspace layout
+        if: inputs.extra_checkout_repo != ''
+        run: |
+          echo "Workspace siblings (app + dependency):"; ls -la
       - name: Setup .NET ${{ inputs.dotnet_version }}
         uses: actions/setup-dotnet@v4
         with:
@@ -72,11 +113,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('app/**/*.csproj') }}
           restore-keys: ${{ runner.os }}-nuget-
       - name: Install SonarScanner
         run: dotnet tool install --global dotnet-sonarscanner
       - name: SonarScanner begin
+        working-directory: app
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
@@ -90,12 +132,15 @@ jobs:
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.host.url="${{ inputs.sonar_host_url }}" \
             /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
-            /d:sonar.qualitygate.wait=true
+            /d:sonar.qualitygate.wait=${{ inputs.sonar_wait }}
       - name: Restore
+        working-directory: app
         run: dotnet restore "${{ inputs.build_target }}"
       - name: Build
+        working-directory: app
         run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
       - name: Test + Coverage (jika ada test project)
+        working-directory: app
         run: |
           if find . -path ./bin -prune -o -iname '*test*.csproj' -print | grep -q .; then
             dotnet test "${{ inputs.build_target }}" --no-build --configuration Release \
@@ -105,6 +150,9 @@ jobs:
             echo "::notice title=Test::Belum ada test project — langkah test dilewati."
           fi
       - name: SonarScanner end (Quality Gate)
+        working-directory: app
+        # Non-blocking bila sonar_wait=false: kegagalan Sonar (mis. billing) tak menggagalkan CI.
+        continue-on-error: ${{ inputs.sonar_wait == false }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"

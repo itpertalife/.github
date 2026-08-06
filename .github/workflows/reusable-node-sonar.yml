@@ -6,6 +6,7 @@
 #       uses: itpertalife/.github/.github/workflows/reusable-node-sonar.yml@main
 #       with:
 #         sonar_project_key: itpertalife_pli-frontend-web
+#         sonar_wait: false          # opsional: non-blocking gate (billing belum aktif)
 #       secrets:
 #         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -21,6 +22,11 @@ on:
         required: false
         default: '20'
         type: string
+      sonar_wait:
+        description: 'true = gate memblokir (fail bila QG merah). false = non-blocking.'
+        required: false
+        default: true
+        type: boolean
     secrets:
       SONAR_TOKEN:
         required: true
@@ -41,7 +47,14 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run type-check
-      - run: npm run test -- --coverage
+      - name: Test (+ coverage bila provider tersedia)
+        run: |
+          if npm ls @vitest/coverage-v8 >/dev/null 2>&1; then
+            npm run test -- --coverage
+          else
+            echo "::notice title=Coverage::@vitest/coverage-v8 belum terpasang — jalankan test tanpa coverage."
+            npm run test
+          fi
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
@@ -62,12 +75,19 @@ jobs:
           node-version: ${{ inputs.node_version }}
           cache: npm
       - run: npm ci
-      - run: npm run test -- --coverage
+      - name: Test coverage (bila provider tersedia)
+        run: |
+          if npm ls @vitest/coverage-v8 >/dev/null 2>&1; then
+            npm run test -- --coverage
+          else
+            echo "::notice title=Coverage::Lewati coverage (provider belum terpasang)."
+          fi
       - name: SonarCloud Scan
         uses: SonarSource/sonarcloud-github-action@v3
+        continue-on-error: ${{ inputs.sonar_wait == false }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
             -Dsonar.projectKey=${{ inputs.sonar_project_key }}
-            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.wait=${{ inputs.sonar_wait }}
