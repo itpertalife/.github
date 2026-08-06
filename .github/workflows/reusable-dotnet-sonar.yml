@@ -60,6 +60,11 @@ on:
         required: false
         default: true
         type: boolean
+      test_wait:
+        description: 'true = kegagalan test menggagalkan CI. false = test non-blocking (mis. integration test butuh SQL yang tak tersedia di CI).'
+        required: false
+        default: true
+        type: boolean
     secrets:
       SONAR_TOKEN:
         required: true
@@ -141,6 +146,7 @@ jobs:
         run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
       - name: Test + Coverage (jika ada test project)
         working-directory: app
+        continue-on-error: ${{ inputs.test_wait == false }}
         run: |
           if find . -path ./bin -prune -o -iname '*test*.csproj' -print | grep -q .; then
             dotnet test "${{ inputs.build_target }}" --no-build --configuration Release \
