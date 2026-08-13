@@ -1,0 +1,82 @@
+name: reusable-dotnet-ci
+
+on:
+  workflow_call:
+    inputs:
+      build_target:
+        description: Path to the solution or project file.
+        required: true
+        type: string
+      dotnet_version:
+        required: false
+        default: '8.0.x'
+        type: string
+      extra_checkout_repo:
+        required: false
+        default: ''
+        type: string
+      extra_checkout_path:
+        required: false
+        default: ''
+        type: string
+      extra_checkout_ref:
+        required: false
+        default: main
+        type: string
+      test_wait:
+        description: Fail CI when tests fail.
+        required: false
+        default: true
+        type: boolean
+    secrets:
+      EXTRA_REPO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@v4
+        with:
+          path: app
+      - name: Checkout sibling dependency
+        if: inputs.extra_checkout_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.extra_checkout_repo }}
+          ref: ${{ inputs.extra_checkout_ref }}
+          token: ${{ secrets.EXTRA_REPO_TOKEN }}
+          path: ${{ inputs.extra_checkout_path }}
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet_version }}
+      - name: Restore
+        working-directory: app
+        run: dotnet restore "${{ inputs.build_target }}"
+      - name: Build
+        working-directory: app
+        run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
+      - name: Test with coverage
+        working-directory: app
+        continue-on-error: ${{ inputs.test_wait == false }}
+        run: |
+          if find . -iname '*test*.csproj' -print -quit | grep -q .; then
+            dotnet test "${{ inputs.build_target }}" --no-build --configuration Release \
+              --collect:"XPlat Code Coverage" --results-directory ./coverage
+          else
+            echo "::notice title=Test::No test project found; test step skipped."
+          fi
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: app/coverage/**/coverage.*.xml
+          if-no-files-found: ignore
+          retention-days: 7

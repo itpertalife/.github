@@ -1,0 +1,67 @@
+name: reusable-node-ci
+
+on:
+  workflow_call:
+    inputs:
+      working_directory:
+        required: false
+        default: '.'
+        type: string
+      node_version:
+        required: false
+        default: '20'
+        type: string
+      run_lint:
+        required: false
+        default: true
+        type: boolean
+      run_type_check:
+        required: false
+        default: true
+        type: boolean
+      run_test:
+        required: false
+        default: true
+        type: boolean
+      run_build:
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, Type-check, Test & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
+      - run: npm ci
+      - name: Lint
+        if: inputs.run_lint
+        run: npm run lint
+      - name: Type-check
+        if: inputs.run_type_check
+        run: |
+          if npm pkg get scripts.type-check | grep -qv '^{}$'; then
+            npm run type-check
+          else
+            npx tsc --noEmit
+          fi
+      - name: Test
+        if: inputs.run_test
+        env:
+          CI: 'true'
+        run: npm test
+      - name: Build
+        if: inputs.run_build
+        run: npm run build

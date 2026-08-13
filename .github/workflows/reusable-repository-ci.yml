@@ -1,0 +1,22 @@
+name: reusable-repository-ci
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Repository validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate whitespace
+        run: git diff --check HEAD^ HEAD
+      - name: Reject unresolved merge markers
+        run: |
+          if git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' -- ':!*.lock' ':!*.pdf' ':!*.docx' ':!*.pptx'; then
+            echo "::error title=Repository validation::Unresolved merge marker found."
+            exit 1
+          fi
