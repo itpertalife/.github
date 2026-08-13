@@ -26,6 +26,11 @@ on:
         required: false
         default: true
         type: boolean
+      enable_sqlserver:
+        description: Start an ephemeral SQL Server for integration tests.
+        required: false
+        default: false
+        type: boolean
       extra_checkout_repo:
         required: false
         default: ''
@@ -77,10 +82,29 @@ jobs:
       - name: Build
         working-directory: app
         run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
+      - name: Start SQL Server
+        if: inputs.enable_sqlserver
+        run: |
+          docker run --detach --name ci-sqlserver \
+            --env ACCEPT_EULA=Y \
+            --env MSSQL_SA_PASSWORD='CiSql_2026_Strong!' \
+            --publish 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for attempt in {1..30}; do
+            if docker exec ci-sqlserver /opt/mssql-tools18/bin/sqlcmd \
+              -S localhost -U sa -P 'CiSql_2026_Strong!' -C -Q 'SELECT 1' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ci-sqlserver
+          exit 1
       - name: Test with coverage
         if: inputs.run_tests
         working-directory: app
         continue-on-error: ${{ inputs.test_wait == false }}
+        env:
+          BILLING_TEST_CONN: Server=localhost,1433;Database=master;User Id=sa;Password=CiSql_2026_Strong!;TrustServerCertificate=True
         run: |
           if find . -iname '*test*.csproj' -print -quit | grep -q .; then
             test_target="${{ inputs.test_target }}"
