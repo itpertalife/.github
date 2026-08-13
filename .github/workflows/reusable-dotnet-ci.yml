@@ -11,6 +11,21 @@ on:
         required: false
         default: '8.0.x'
         type: string
+      test_target:
+        description: Optional test project or solution. Defaults to build_target.
+        required: false
+        default: ''
+        type: string
+      test_filter:
+        description: Optional dotnet test filter expression.
+        required: false
+        default: ''
+        type: string
+      run_tests:
+        description: Run tests. Disable only when the repository has environment-dependent tests exclusively.
+        required: false
+        default: true
+        type: boolean
       extra_checkout_repo:
         required: false
         default: ''
@@ -63,12 +78,21 @@ jobs:
         working-directory: app
         run: dotnet build "${{ inputs.build_target }}" --no-restore --configuration Release
       - name: Test with coverage
+        if: inputs.run_tests
         working-directory: app
         continue-on-error: ${{ inputs.test_wait == false }}
         run: |
           if find . -iname '*test*.csproj' -print -quit | grep -q .; then
-            dotnet test "${{ inputs.build_target }}" --no-build --configuration Release \
-              --collect:"XPlat Code Coverage" --results-directory ./coverage
+            test_target="${{ inputs.test_target }}"
+            if [ -z "$test_target" ]; then
+              test_target="${{ inputs.build_target }}"
+            fi
+            args=("$test_target" --no-build --configuration Release \
+              --collect:"XPlat Code Coverage" --results-directory ./coverage)
+            if [ -n "${{ inputs.test_filter }}" ]; then
+              args+=(--filter "${{ inputs.test_filter }}")
+            fi
+            dotnet test "${args[@]}"
           else
             echo "::notice title=Test::No test project found; test step skipped."
           fi
