@@ -27,6 +27,11 @@ on:
         required: false
         default: true
         type: boolean
+      build_database_url:
+        description: Optional non-production database URL required for build-time module initialization.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -64,4 +69,6 @@ jobs:
         run: npm test
       - name: Build
         if: inputs.run_build
+        env:
+          DATABASE_URL: ${{ inputs.build_database_url }}
         run: npm run build
