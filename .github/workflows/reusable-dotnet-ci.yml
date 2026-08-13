@@ -106,6 +106,9 @@ jobs:
         env:
           BILLING_TEST_CONN: Server=localhost,1433;Database=master;User Id=sa;Password=CiSql_2026_Strong!;TrustServerCertificate=True
           POS_TEST_CONN: Server=localhost,1433;Database=pli_pos_test;User Id=sa;Password=CiSql_2026_Strong!;TrustServerCertificate=True
+          Jwt__Issuer: pli-ci
+          Jwt__Audience: pli-ci
+          Jwt__SigningKey: PliCiIntegrationTestsOnly_2026_StrongKey
         run: |
           if find . -iname '*test*.csproj' -print -quit | grep -q .; then
             test_target="${{ inputs.test_target }}"
