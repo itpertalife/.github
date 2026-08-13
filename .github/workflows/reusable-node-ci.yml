@@ -32,6 +32,11 @@ on:
         required: false
         default: ''
         type: string
+      build_auth_secret:
+        description: Optional non-production authentication secret required during build.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -71,4 +76,5 @@ jobs:
         if: inputs.run_build
         env:
           DATABASE_URL: ${{ inputs.build_database_url }}
+          BETTER_AUTH_SECRET: ${{ inputs.build_auth_secret }}
         run: npm run build
