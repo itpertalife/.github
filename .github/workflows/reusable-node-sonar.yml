@@ -83,7 +83,7 @@ jobs:
             echo "::notice title=Coverage::Lewati coverage (provider belum terpasang)."
           fi
       - name: SonarCloud Scan
-        uses: SonarSource/sonarcloud-github-action@v3
+        uses: SonarSource/sonarqube-scan-action@v8.2.1
         continue-on-error: ${{ inputs.sonar_wait == false }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
