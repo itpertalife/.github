@@ -48,6 +48,11 @@ on:
         required: false
         default: true
         type: boolean
+      runner:
+        description: Runner label. Use a self-hosted label to run outside GitHub-hosted runners.
+        required: false
+        default: ubuntu-latest
+        type: string
     secrets:
       EXTRA_REPO_TOKEN:
         required: false
@@ -58,7 +63,7 @@ permissions:
 jobs:
   quality:
     name: Build & Test
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Checkout application
         uses: actions/checkout@v4
@@ -74,6 +79,9 @@ jobs:
           path: ${{ inputs.extra_checkout_path }}
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
+        env:
+          # Self-hosted runners run without root, so they cannot write to /usr/share/dotnet.
+          DOTNET_INSTALL_DIR: ${{ inputs.runner == 'ubuntu-latest' && '/usr/share/dotnet' || format('{0}/dotnet', runner.tool_cache) }}
         with:
           dotnet-version: ${{ inputs.dotnet_version }}
       - name: Restore
