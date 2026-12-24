@@ -2,6 +2,12 @@ name: reusable-repository-ci
 
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: Runner label. Use a self-hosted label to run outside GitHub-hosted runners.
+        required: false
+        default: ubuntu-latest
+        type: string
 
 permissions:
   contents: read
@@ -9,7 +15,7 @@ permissions:
 jobs:
   quality:
     name: Repository validation
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - uses: actions/checkout@v4
         with:

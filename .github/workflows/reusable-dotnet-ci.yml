@@ -93,10 +93,14 @@ jobs:
       - name: Start SQL Server
         if: inputs.enable_sqlserver
         run: |
+          # A self-hosted runner may still hold the container of an interrupted run.
+          docker rm --force --volumes ci-sqlserver >/dev/null 2>&1 || true
           docker run --detach --name ci-sqlserver \
+            --memory 3g \
+            --env MSSQL_MEMORY_LIMIT_MB=2048 \
             --env ACCEPT_EULA=Y \
             --env MSSQL_SA_PASSWORD='CiSql_2026_Strong!' \
-            --publish 1433:1433 \
+            --publish 127.0.0.1:1433:1433 \
             mcr.microsoft.com/mssql/server:2022-latest
           for attempt in {1..30}; do
             if docker exec ci-sqlserver /opt/mssql-tools18/bin/sqlcmd \
@@ -132,6 +136,9 @@ jobs:
           else
             echo "::notice title=Test::No test project found; test step skipped."
           fi
+      - name: Remove SQL Server
+        if: always() && inputs.enable_sqlserver
+        run: docker rm --force --volumes ci-sqlserver
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4

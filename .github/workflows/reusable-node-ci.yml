@@ -37,6 +37,11 @@ on:
         required: false
         default: ''
         type: string
+      runner:
+        description: Runner label. Use a self-hosted label to run outside GitHub-hosted runners.
+        required: false
+        default: ubuntu-latest
+        type: string
 
 permissions:
   contents: read
@@ -44,7 +49,7 @@ permissions:
 jobs:
   quality:
     name: Lint, Type-check, Test & Build
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -53,7 +58,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ inputs.node_version }}
-          cache: npm
+          # Self-hosted runners keep ~/.npm on disk, so the remote cache is not needed.
+          cache: ${{ inputs.runner == 'ubuntu-latest' && 'npm' || '' }}
           cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
       - run: npm ci
       - name: Lint
