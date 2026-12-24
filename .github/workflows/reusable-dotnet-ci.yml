@@ -65,6 +65,11 @@ jobs:
     name: Build & Test
     runs-on: ${{ inputs.runner }}
     steps:
+      # CD checks out to the workspace root. On a persistent runner its Directory.Build.props
+      # and .editorconfig would otherwise apply to the sibling checkout below.
+      - name: Clean workspace
+        if: inputs.runner != 'ubuntu-latest'
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
       - name: Checkout application
         uses: actions/checkout@v4
         with:
