@@ -1,0 +1,112 @@
+name: reusable-uat-deploy
+
+# Pasang image yang baru di-build ke server UAT. Harus berjalan di runner yang ada di server itu.
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: Service name in the UAT compose files.
+        required: true
+        type: string
+      image:
+        description: Image reference to deploy.
+        required: true
+        type: string
+      build_target:
+        description: Solution or project to build for EF migrations. Empty for services without a database.
+        required: false
+        default: ''
+        type: string
+      core_shared:
+        description: Check out pli-core-shared next to the application.
+        required: false
+        default: false
+        type: boolean
+      runner:
+        required: false
+        default: pli-uat
+        type: string
+      dry_run:
+        description: Rehearse migrations on a copy only. Leaves the UAT database and containers unchanged.
+        required: false
+        default: false
+        type: boolean
+      tooling_ref:
+        required: false
+        default: main
+        type: string
+    secrets:
+      EXTRA_REPO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy UAT
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    env:
+      SERVICE: ${{ inputs.service }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      IMAGE: ${{ inputs.image }}
+    steps:
+      - name: Clean workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+      - name: Checkout deploy tooling
+        uses: actions/checkout@v4
+        with:
+          repository: itpertalife/.github
+          ref: ${{ inputs.tooling_ref }}
+          path: tooling
+      - name: Pull image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          # Config terpisah: login ghcr.io milik user di server tidak tersentuh.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-deploy"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker pull --quiet "$IMAGE"
+          local_image="plicore-release/$SERVICE:${IMAGE##*:}"
+          docker tag "$IMAGE" "$local_image"
+          echo "NEW_IMAGE=$local_image" >> "$GITHUB_ENV"
+      - name: Checkout application
+        if: inputs.build_target != ''
+        uses: actions/checkout@v4
+        with:
+          path: app
+      - name: Checkout pli-core-shared
+        if: inputs.build_target != '' && inputs.core_shared
+        uses: actions/checkout@v4
+        with:
+          repository: IT-PERTALIFE/pli-core-shared
+          ref: main
+          token: ${{ secrets.EXTRA_REPO_TOKEN }}
+          path: pli-core-shared
+      - name: Setup .NET
+        if: inputs.build_target != ''
+        uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build migrations
+        if: inputs.build_target != ''
+        working-directory: app
+        env:
+          BUILD_TARGET: ${{ inputs.build_target }}
+        run: |
+          dotnet tool install dotnet-ef --version 8.0.11 --tool-path "$RUNNER_TEMP/ef"
+          echo "$RUNNER_TEMP/ef" >> "$GITHUB_PATH"
+          dotnet build "$BUILD_TARGET" --configuration Release -v quiet -nologo -clp:ErrorsOnly
+      - name: Migrate database
+        if: inputs.build_target != ''
+        env:
+          APP_DIR: ${{ github.workspace }}/app
+        run: bash tooling/scripts/uat-deploy.sh migrate
+      - name: Switch container
+        run: bash tooling/scripts/uat-deploy.sh switch
