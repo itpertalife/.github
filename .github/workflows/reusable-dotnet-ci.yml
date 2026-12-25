@@ -146,6 +146,8 @@ jobs:
         run: docker rm --force --volumes ci-sqlserver
       - name: Upload coverage
         if: always()
+        # The report is informational: a failed upload must not fail a green build.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: coverage
