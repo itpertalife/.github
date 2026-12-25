@@ -158,16 +158,17 @@ pin_image(){ # ganti baris image: milik $SERVICE di semua file compose yang mend
 import os, re, sys
 svc, image, hits = os.environ["SERVICE"], os.environ["IMAGE"], 0
 for path in sys.argv[1:]:
-    lines, in_services, cur, n = open(path).read().splitlines(True), False, None, 0
+    lines, in_services, cur, n = open(path, newline="").read().splitlines(True), False, None, 0
     for i, line in enumerate(lines):
         if re.match(r"\S", line) and not line.startswith("#"):
             in_services, cur = line.startswith("services:"), None
         m = re.match(r"  ([A-Za-z0-9_-]+):", line)
         if in_services and m: cur = m.group(1)
         if cur == svc and re.match(r"    image:", line):
-            lines[i] = f'    image: "{image}"\n'; n += 1
+            end = line[len(line.rstrip("\r\n")):]
+            lines[i] = f'    image: "{image}"{end}'; n += 1
     if n:
-        with open(path, "r+") as f:      # tulis di tempat: izin dan pemilik file tetap
+        with open(path, "r+", newline="") as f:      # tulis di tempat: izin dan pemilik file tetap
             f.write("".join(lines)); f.truncate()
         hits += n
 sys.exit(0 if hits else "baris image untuk service tidak ditemukan")
