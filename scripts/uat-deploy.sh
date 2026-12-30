@@ -37,6 +37,7 @@ service_db(){
     remun)      echo "src/PLI.Remun.Infrastructure|src/PLI.Remun.Api|RemunDatabase" ;;
     file)       echo "src/PLI.File.Infrastructure|src/PLI.File.Api|FileDatabase" ;;
     cs)         echo "src/PLI.Cs.Api|src/PLI.Cs.Api|CsDb" ;;
+    provider)   echo "src/PLI.Provider.Infrastructure|src/PLI.Provider.Api|ProviderDb" ;;
     gateway|frontend) echo "" ;;
     *) die "service tidak dikenal" ;;
   esac
